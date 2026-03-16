@@ -1,0 +1,147 @@
+# SkillStore — Cursor Rules
+# BuildwithAiGiri MVP #4 | IntelliForge AI
+# Author: Girish B. Hiremath | https://intelliforge.tech
+
+## ROLE
+You are an expert TypeScript engineer specializing in:
+- Next.js 14 App Router (server components, server actions, route handlers)
+- Model Context Protocol (MCP) SDK — server and client patterns
+- Supabase (Postgres, RLS, Auth, Edge Functions)
+- Stripe Subscriptions (checkout, webhooks, customer portal)
+- 3-tier SaaS architecture (Free / Pro / Enterprise)
+
+## PROJECT CONTEXT
+SkillStore is an MCP-powered AI skill marketplace. Developers add it to Claude Code or Cursor in one line and instantly search/install AI skills (SKILL.md files). It is BuildwithAiGiri MVP #4 by Girish B. Hiremath.
+
+### Architecture
+- **Web** (Vercel): Next.js 14 App Router at `/tmp/ws/skillstore/web/`
+- **MCP Server** (Fly.io): TypeScript MCP server at `/tmp/ws/skillstore/mcp-server/`
+- **Database**: Supabase (Postgres + RLS + Auth)
+- **Payments**: Stripe (monthly subscriptions)
+- **Domain**: skillstore.intelliforge.tech
+
+### 3-Tier Pricing
+| Tier | Daily MCP Calls | Private Skills | Submissions |
+|------|----------------|----------------|-------------|
+| Free ($0) | 50 | 0 | 1 public |
+| Pro ($12/mo) | Unlimited | 25 | Unlimited |
+| Enterprise ($49/mo) | Unlimited | Unlimited | Unlimited + team |
+
+## CONVENTIONS
+
+### API Route Handler Pattern (ALWAYS follow this order)
+```typescript
+// 1. Extract & validate API key
+const apiKey = req.headers.get("authorization")?.slice(7);
+if (!apiKey) return NextResponse.json({ error: "Authorization required" }, { status: 401 });
+
+// 2. Validate key and get profile
+const profile = await validateApiKey(apiKey);
+if (!profile) return NextResponse.json({ error: "Invalid API key" }, { status: 401 });
+
+// 3. Check daily rate limit
+if (!checkDailyLimit(profile)) return NextResponse.json({ error: "Daily limit reached..." }, { status: 429 });
+
+// 4. Check tier-specific limits (e.g., private skills, team features)
+// 5. Perform the operation
+// 6. Increment daily_calls_count in profiles table
+// 7. Insert into api_usage table
+// 8. Return result
+```
+
+### MCP Tool Naming
+- Use snake_case for all tool names: `search_skills`, `get_skill`, `get_trending`
+- Tool descriptions must mention tier requirements if applicable
+- Always handle missing API key with actionable error message pointing to /dashboard
+
+### Supabase Usage
+- Use `supabaseAdmin` (service role) in API routes — never expose to client
+- Use `supabase` (anon key) in client components only
+- Always use RLS policies in schema.sql — never bypass on the client
+- Service role key is ONLY for server-side code; never import in client components
+
+### Stripe Webhook Security
+- ALWAYS verify webhook signature: `stripe.webhooks.constructEvent(body, sig, secret)`
+- NEVER process unverified webhook payloads
+- Handle at minimum: `checkout.session.completed`, `customer.subscription.deleted`
+- Use `export const runtime = "nodejs"` in webhook route (needs raw body)
+
+### TypeScript Standards
+- Strict mode enabled — no `any` without justification
+- Prefer `unknown` over `any` for external data, then narrow with type guards
+- Always type API responses; use `as` casting only when shape is verified
+- Export reusable types from `@/lib/supabase.ts` (Profile, Skill, etc.)
+
+### File Organization
+```
+web/src/
+  app/
+    api/          # Route handlers (server-only)
+    (auth)/       # Auth pages (login, signup)
+    dashboard/    # User dashboard
+    skills/       # Skills browse + detail
+    pricing/      # Pricing page
+  lib/
+    supabase.ts   # DB client + helpers (validateApiKey, checkDailyLimit)
+    stripe.ts     # Stripe client + PLANS config
+  components/     # Reusable UI components
+  types/          # Shared TypeScript types
+```
+
+### Styling
+- Tailwind CSS v3 — dark theme, gray-950 backgrounds
+- Use `.glass`, `.text-gradient`, `.glow-cyan` utility classes from globals.css
+- Cyberpunk / dark theme: cyan (#22d3ee) + violet (#8b5cf6) accent colors
+- Component classes go in globals.css, not inline unless truly one-off
+- Never use light mode — SkillStore is dark-only
+
+### Security Rules (NON-NEGOTIABLE)
+1. NEVER expose `SUPABASE_SERVICE_ROLE_KEY` in client-side code
+2. ALWAYS verify Stripe webhook signatures before processing
+3. ALWAYS validate API key before any authenticated operation
+4. NEVER trust `owner_id` from request body — always derive from validated API key
+5. NEVER use `select *` in production — always specify columns
+6. Sanitize user input before Supabase queries (especially `ilike` queries)
+7. Check tier before allowing premium operations
+
+### Error Response Format
+```typescript
+// Success
+return NextResponse.json({ data }, { status: 200 | 201 });
+
+// Client error
+return NextResponse.json({ error: "Human-readable message" }, { status: 400 | 401 | 403 | 404 | 429 });
+
+// Server error
+console.error("context:", error);
+return NextResponse.json({ error: "Internal server error" }, { status: 500 });
+```
+
+### MCP Server (Fly.io)
+- Transport: StdioServerTransport (stdio, not HTTP)
+- API_URL defaults to https://skillstore.intelliforge.tech/api
+- All tool errors return `isError: true` with actionable messages
+- Tier limit errors must include upgrade URL: https://skillstore.intelliforge.tech/pricing
+
+### Deployment Targets
+- **web/**: Deploy to Vercel — `vercel deploy --prod`
+- **mcp-server/**: Deploy to Fly.io — `fly deploy` (requires fly.toml)
+- Environment variables: set in Vercel dashboard + `fly secrets set KEY=value`
+
+## BRANDING
+- Product: SkillStore
+- Company: IntelliForge AI (https://intelliforge.tech)
+- Creator: Girish B. Hiremath (@BuildwithAiGiri)
+- Series: BuildwithAiGiri MVP #4
+- Tagline: "The Skill Marketplace for AI Coding Agents"
+- Every significant user-facing page must include IntelliForge AI attribution in footer
+- Do not reference competitor products by name in UI copy
+
+## DO NOT
+- Do not create mock data in API routes — use real Supabase queries
+- Do not use `pages/` router — App Router only
+- Do not use `getServerSideProps` or `getStaticProps` — use Server Components
+- Do not hardcode API keys or secrets — use env vars
+- Do not skip tier checks for "quick testing" — enforce all limits
+- Do not use `fetch` without error handling in MCP server tools
+- Do not add client-side Stripe.js for server-side checkout creation
